@@ -21,16 +21,30 @@ M.DEFAULTS = {
     fWeight = 0.5,
 }
 
+local function _to_int(val, default_val, field_name)
+    if val == nil or val == "" then return default_val end
+    local n = tonumber(val)
+    assert(n ~= nil, "ItemConfigRow: invalid INT for " .. field_name .. ": " .. tostring(val))
+    return math.floor(n)
+end
+
+local function _to_float(val, default_val, field_name)
+    if val == nil or val == "" then return default_val end
+    local n = tonumber(val)
+    assert(n ~= nil, "ItemConfigRow: invalid FLOAT for " .. field_name .. ": " .. tostring(val))
+    return n
+end
+
 ---@param fields string[]
 ---@return ItemConfigRow
 function M.from_csv_fields(fields)
     assert(type(fields) == "table" and #fields >= 5, "ItemConfigRow: CSV column count mismatch")
     return {
-        iId = (fields[1] ~= nil and fields[1] ~= "") and math.floor(tonumber(fields[1])) or M.DEFAULTS.iId,
+        iId = _to_int(fields[1], M.DEFAULTS.iId, "iId"),
         sItemName = fields[2] ~= nil and tostring(fields[2]) or M.DEFAULTS.sItemName,
-        iRarity = (fields[3] ~= nil and fields[3] ~= "") and math.floor(tonumber(fields[3])) or M.DEFAULTS.iRarity,
-        iMaxStack = (fields[4] ~= nil and fields[4] ~= "") and math.floor(tonumber(fields[4])) or M.DEFAULTS.iMaxStack,
-        fWeight = (fields[5] ~= nil and fields[5] ~= "") and tonumber(fields[5]) or M.DEFAULTS.fWeight,
+        iRarity = _to_int(fields[3], M.DEFAULTS.iRarity, "iRarity"),
+        iMaxStack = _to_int(fields[4], M.DEFAULTS.iMaxStack, "iMaxStack"),
+        fWeight = _to_float(fields[5], M.DEFAULTS.fWeight, "fWeight"),
     }
 end
 

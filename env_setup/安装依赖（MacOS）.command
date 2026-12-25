@@ -33,16 +33,30 @@ echo "[1/3] 检测到 Python: $($PY_CMD --version)"
 
 if [ ! -x "$ROOT_DIR/.venv/bin/python" ]; then
     echo "[2/3] 正在创建独立虚拟环境 .venv ..."
-    "$PY_CMD" -m venv "$ROOT_DIR/.venv"
+    if ! "$PY_CMD" -m venv "$ROOT_DIR/.venv"; then
+        echo "[错误] 创建虚拟环境失败，请检查 Python 安装是否完整。"
+        if [ -t 0 ]; then
+            read -r -p "按回车键关闭窗口..." _
+        fi
+        exit 1
+    fi
 else
     echo "[2/3] 检测到已有虚拟环境 .venv，复用之。"
 fi
 
 echo "[3/3] 正在安装 requirements.txt 依赖包 ..."
-"$ROOT_DIR/.venv/bin/python" -m pip install --upgrade pip -q
-if ! "$ROOT_DIR/.venv/bin/python" -m pip install -r "$ROOT_DIR/requirements.txt"; then
+if ! "$ROOT_DIR/.venv/bin/python" -m pip install --upgrade pip -q --timeout 15; then
+    "$ROOT_DIR/.venv/bin/python" -m pip install --upgrade pip -q --timeout 15 -i https://pypi.tuna.tsinghua.edu.cn/simple || true
+fi
+if ! "$ROOT_DIR/.venv/bin/python" -m pip install --timeout 20 -r "$ROOT_DIR/requirements.txt"; then
     echo "[提示] 官方源失败，尝试切换清华大学开源镜像源重试 ..."
-    "$ROOT_DIR/.venv/bin/python" -m pip install -r "$ROOT_DIR/requirements.txt" -i https://pypi.tuna.tsinghua.edu.cn/simple
+    if ! "$ROOT_DIR/.venv/bin/python" -m pip install -r "$ROOT_DIR/requirements.txt" -i https://pypi.tuna.tsinghua.edu.cn/simple; then
+        echo "[错误] 依赖安装失败，请检查网络连接后重试。"
+        if [ -t 0 ]; then
+            read -r -p "按回车键关闭窗口..." _
+        fi
+        exit 1
+    fi
 fi
 
 chmod +x "$ROOT_DIR/一键导出（MacOS）.command" "$ROOT_DIR/一键导出（Linux）.sh" 2>/dev/null || true

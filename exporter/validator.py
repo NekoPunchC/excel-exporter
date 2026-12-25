@@ -21,7 +21,7 @@ import importlib
 import importlib.util
 import os
 import sys
-from typing import Any, Callable, Dict, Iterable, List, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 from .models import SheetData, ValidationIssue
 
@@ -58,6 +58,7 @@ def resolve_sheet_validators(
     sheet_validators_config: Dict[Any, Sequence[ValidatorEntry]],
     global_validators_config: Sequence[ValidatorEntry],
     base_dir: str,
+    module_cache: Optional[Dict[str, Any]] = None,
 ) -> Tuple[List[ValidatorFunc], List[ValidationIssue]]:
     """根据 configs.py 的配置解析出当前工作表要执行的扩展校验函数列表。
 
@@ -83,17 +84,35 @@ def resolve_sheet_validators(
 
     needs_module = any(isinstance(e, str) for e in entries)
     if needs_module:
-        try:
-            module = _load_module_from_name_or_path(validator_module_name, base_dir)
-        except Exception as exc:
-            issues.append(
-                ValidationIssue(
-                    message=f"加载扩展校验模块 {validator_module_name!r} 失败: {exc}",
-                    hint="请检查 configs.py 中的 VALIDATOR_MODULE 配置以及该文件是否存在语法错误。",
-                    source="custom",
+        cache_key = f"{os.path.normcase(os.path.abspath(base_dir))}::{validator_module_name}"
+        if module_cache is not None and cache_key in module_cache:
+            cached_val = module_cache[cache_key]
+            if isinstance(cached_val, Exception):
+                issues.append(
+                    ValidationIssue(
+                        message=f"加载扩展校验模块 {validator_module_name!r} 失败: {cached_val}",
+                        hint="请检查 configs.py 中的 VALIDATOR_MODULE 配置以及该文件是否存在语法错误。",
+                        source="custom",
+                    )
                 )
-            )
-            return [], issues
+                return [], issues
+            module = cached_val
+        else:
+            try:
+                module = _load_module_from_name_or_path(validator_module_name, base_dir)
+                if module_cache is not None:
+                    module_cache[cache_key] = module
+            except Exception as exc:
+                if module_cache is not None:
+                    module_cache[cache_key] = exc
+                issues.append(
+                    ValidationIssue(
+                        message=f"加载扩展校验模块 {validator_module_name!r} 失败: {exc}",
+                        hint="请检查 configs.py 中的 VALIDATOR_MODULE 配置以及该文件是否存在语法错误。",
+                        source="custom",
+                    )
+                )
+                return [], issues
 
     for entry in entries:
         if callable(entry):

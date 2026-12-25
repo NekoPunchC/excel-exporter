@@ -16,15 +16,15 @@ export class ItemConfigRow {
   static COLUMN_NAMES = Object.freeze(["iId", "sItemName", "iRarity", "iMaxStack", "fWeight"]);
 
   constructor() {
-    /** 道具唯一ID */
+    // 道具唯一ID
     this.iId = 0;
-    /** 道具名称 */
+    // 道具名称
     this.sItemName = "";
-    /** 品质等级(1-5) */
+    // 品质等级(1-5)
     this.iRarity = 1;
-    /** 最大堆叠数量 */
+    // 最大堆叠数量
     this.iMaxStack = 99;
-    /** 单个重量(kg) */
+    // 单个重量(kg)
     this.fWeight = 0.5;
   }
 

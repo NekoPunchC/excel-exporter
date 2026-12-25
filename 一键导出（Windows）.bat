@@ -11,23 +11,23 @@ if exist "%~dp0.venv\Scripts\python.exe" (
     set "PY_CMD=%~dp0.venv\Scripts\python.exe"
 )
 
-:: 2. 其次探测系统 py 启动器
+:: 2. 其次探测系统 py 启动器（要求 Python 3.9+）
 if not defined PY_CMD (
     where py >nul 2>&1
     if !errorlevel! equ 0 (
-        py -3 -c "import sys" >nul 2>&1
+        py -3 -c "import sys; assert sys.version_info >= (3, 9)" >nul 2>&1
         if !errorlevel! equ 0 (
             set "PY_CMD=py -3"
         )
     )
 )
 
-:: 3. 再次探测真实 python（排除 Windows 应用商店占位符）
+:: 3. 再次探测真实 python（排除 Windows 应用商店占位符及过旧版本）
 if not defined PY_CMD (
     for /f "delims=" %%I in ('where python 2^>nul') do (
-        echo %%I | findstr /i "WindowsApps" >nul
+        echo "%%I" | findstr /i "WindowsApps" >nul
         if !errorlevel! neq 0 (
-            "%%I" -c "import sys" >nul 2>&1
+            "%%I" -c "import sys; assert sys.version_info >= (3, 9)" >nul 2>&1
             if !errorlevel! equ 0 (
                 set "PY_CMD=%%I"
                 goto :found_python

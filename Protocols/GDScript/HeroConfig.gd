@@ -23,8 +23,10 @@ var iMaxAttack: int = 20
 var sBio: String = "暂无简介"
 
 static func from_csv_fields(fields: PackedStringArray) -> HeroConfigRow:
-    assert(fields.size() >= 7, "HeroConfigRow: CSV column count mismatch")
     var row := HeroConfigRow.new()
+    if fields.size() < 7:
+        push_error("HeroConfigRow: expected at least 7 CSV columns")
+        return row
     if not fields[0].is_empty():
         row.iId = fields[0].to_int()
     row.sName = fields[1]
@@ -49,7 +51,7 @@ static func load_from_csv(file_path: String) -> Array[HeroConfigRow]:
         file.get_csv_line()  # skip header
     while not file.eof_reached():
         var fields := file.get_csv_line()
-        if fields.size() == 1 and fields[0].is_empty():
+        if fields.size() == 1 and fields[0].is_empty() and (COLUMN_NAMES.size() > 1 or file.eof_reached()):
             continue
         rows.append(from_csv_fields(fields))
     return rows

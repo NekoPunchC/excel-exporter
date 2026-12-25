@@ -4,8 +4,11 @@
 // ==========================================================================
 #pragma once
 
+#include <climits>
 #include <cstddef>
 #include <cstdint>
+#include <locale>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -34,12 +37,38 @@ struct ItemConfigRow {
             throw std::runtime_error("ItemConfigRow: expected at least 5 CSV columns");
         }
         ItemConfigRow row;
-        if (!fields[0].empty()) { row.iId = static_cast<int32_t>(std::stoi(fields[0])); }
+        if (!fields[0].empty()) { row.iId = ParseInt32(fields[0], "iId"); }
         row.sItemName = fields[1];
-        if (!fields[2].empty()) { row.iRarity = static_cast<int32_t>(std::stoi(fields[2])); }
-        if (!fields[3].empty()) { row.iMaxStack = static_cast<int32_t>(std::stoi(fields[3])); }
-        if (!fields[4].empty()) { row.fWeight = std::stod(fields[4]); }
+        if (!fields[2].empty()) { row.iRarity = ParseInt32(fields[2], "iRarity"); }
+        if (!fields[3].empty()) { row.iMaxStack = ParseInt32(fields[3], "iMaxStack"); }
+        if (!fields[4].empty()) { row.fWeight = ParseDoubleInvariant(fields[4], "fWeight"); }
         return row;
+    }
+
+private:
+    static int32_t ParseInt32(const std::string& text, const char* fieldName) {
+        std::size_t pos = 0;
+        long long val = 0;
+        try {
+            val = std::stoll(text, &pos, 10);
+        } catch (const std::exception&) {
+            throw std::runtime_error(std::string("ItemConfigRow: invalid INT for ") + fieldName + ": " + text);
+        }
+        if (pos != text.size() || val < INT32_MIN || val > INT32_MAX) {
+            throw std::runtime_error(std::string("ItemConfigRow: INT out of range for ") + fieldName + ": " + text);
+        }
+        return static_cast<int32_t>(val);
+    }
+
+    static double ParseDoubleInvariant(const std::string& text, const char* fieldName) {
+        std::istringstream iss(text);
+        iss.imbue(std::locale::classic());
+        double val = 0.0;
+        char extra = '\0';
+        if (!(iss >> val) || (iss >> extra)) {
+            throw std::runtime_error(std::string("ItemConfigRow: invalid FLOAT for ") + fieldName + ": " + text);
+        }
+        return val;
     }
 };
 

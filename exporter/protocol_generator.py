@@ -36,6 +36,11 @@ def _sanitize_comment(comment: str) -> str:
     return " ".join(line.strip() for line in comment.splitlines() if line.strip())
 
 
+def _escape_jsdoc_comment(comment: str) -> str:
+    """防止注释中包含 `*/` 提前闭合 JavaScript JSDoc 块注释导致语法错误。"""
+    return _sanitize_comment(comment).replace("*/", "* /")
+
+
 def _escape_xml_comment(comment: str) -> str:
     return comment.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
@@ -78,8 +83,11 @@ def render_cpp(sheet: SheetData) -> str:
         "// ==========================================================================",
         "#pragma once",
         "",
+        "#include <climits>",
         "#include <cstddef>",
         "#include <cstdint>",
+        "#include <locale>",
+        "#include <sstream>",
         "#include <stdexcept>",
         "#include <string>",
         "#include <vector>",
@@ -118,15 +126,47 @@ def render_cpp(sheet: SheetData) -> str:
     for idx, col in enumerate(sheet.columns):
         if col.data_type == "INT":
             lines.append(
-                f"        if (!fields[{idx}].empty()) {{ row.{col.protocol_name} = static_cast<int32_t>(std::stoi(fields[{idx}])); }}"
+                f'        if (!fields[{idx}].empty()) {{ row.{col.protocol_name} = ParseInt32(fields[{idx}], "{col.protocol_name}"); }}'
             )
         elif col.data_type == "FLOAT":
             lines.append(
-                f"        if (!fields[{idx}].empty()) {{ row.{col.protocol_name} = std::stod(fields[{idx}]); }}"
+                f'        if (!fields[{idx}].empty()) {{ row.{col.protocol_name} = ParseDoubleInvariant(fields[{idx}], "{col.protocol_name}"); }}'
             )
         else:
             lines.append(f"        row.{col.protocol_name} = fields[{idx}];")
     lines.append("        return row;")
+    lines.append("    }")
+    lines.append("")
+    lines.append("private:")
+    lines.append("    static int32_t ParseInt32(const std::string& text, const char* fieldName) {")
+    lines.append("        std::size_t pos = 0;")
+    lines.append("        long long val = 0;")
+    lines.append("        try {")
+    lines.append("            val = std::stoll(text, &pos, 10);")
+    lines.append("        } catch (const std::exception&) {")
+    lines.append(
+        f'            throw std::runtime_error(std::string("{struct_name}: invalid INT for ") + fieldName + ": " + text);'
+    )
+    lines.append("        }")
+    lines.append("        if (pos != text.size() || val < INT32_MIN || val > INT32_MAX) {")
+    lines.append(
+        f'            throw std::runtime_error(std::string("{struct_name}: INT out of range for ") + fieldName + ": " + text);'
+    )
+    lines.append("        }")
+    lines.append("        return static_cast<int32_t>(val);")
+    lines.append("    }")
+    lines.append("")
+    lines.append("    static double ParseDoubleInvariant(const std::string& text, const char* fieldName) {")
+    lines.append("        std::istringstream iss(text);")
+    lines.append("        iss.imbue(std::locale::classic());")
+    lines.append("        double val = 0.0;")
+    lines.append("        char extra = '\\0';")
+    lines.append("        if (!(iss >> val) || (iss >> extra)) {")
+    lines.append(
+        f'            throw std::runtime_error(std::string("{struct_name}: invalid FLOAT for ") + fieldName + ": " + text);'
+    )
+    lines.append("        }")
+    lines.append("        return val;")
     lines.append("    }")
     lines.append("};")
     lines.append("")
@@ -236,8 +276,10 @@ def render_gdscript(sheet: SheetData) -> str:
 
     lines.append("")
     lines.append(f"static func from_csv_fields(fields: PackedStringArray) -> {class_name}:")
-    lines.append(f"    assert(fields.size() >= {len(sheet.columns)}, \"{class_name}: CSV column count mismatch\")")
     lines.append(f"    var row := {class_name}.new()")
+    lines.append(f"    if fields.size() < {len(sheet.columns)}:")
+    lines.append(f'        push_error("{class_name}: expected at least {len(sheet.columns)} CSV columns")')
+    lines.append("        return row")
     for idx, col in enumerate(sheet.columns):
         if col.data_type == "INT":
             lines.append(f"    if not fields[{idx}].is_empty():")
@@ -259,7 +301,7 @@ def render_gdscript(sheet: SheetData) -> str:
     lines.append("        file.get_csv_line()  # skip header")
     lines.append("    while not file.eof_reached():")
     lines.append("        var fields := file.get_csv_line()")
-    lines.append("        if fields.size() == 1 and fields[0].is_empty():")
+    lines.append("        if fields.size() == 1 and fields[0].is_empty() and (COLUMN_NAMES.size() > 1 or file.eof_reached()):")
     lines.append("            continue")
     lines.append("        rows.append(from_csv_fields(fields))")
     lines.append("    return rows")
@@ -303,6 +345,24 @@ def render_lua(sheet: SheetData) -> str:
         lines.append(f"    {col.protocol_name} = {val_lit},")
     lines.append("}")
     lines.append("")
+    lines.append("local function _to_int(val, default_val, field_name)")
+    lines.append('    if val == nil or val == "" then return default_val end')
+    lines.append("    local n = tonumber(val)")
+    lines.append(
+        f'    assert(n ~= nil, "{class_name}: invalid INT for " .. field_name .. ": " .. tostring(val))'
+    )
+    lines.append("    return math.floor(n)")
+    lines.append("end")
+    lines.append("")
+    lines.append("local function _to_float(val, default_val, field_name)")
+    lines.append('    if val == nil or val == "" then return default_val end')
+    lines.append("    local n = tonumber(val)")
+    lines.append(
+        f'    assert(n ~= nil, "{class_name}: invalid FLOAT for " .. field_name .. ": " .. tostring(val))'
+    )
+    lines.append("    return n")
+    lines.append("end")
+    lines.append("")
     lines.append(f"---@param fields string[]")
     lines.append(f"---@return {class_name}")
     lines.append("function M.from_csv_fields(fields)")
@@ -311,13 +371,11 @@ def render_lua(sheet: SheetData) -> str:
     for idx, col in enumerate(sheet.columns, start=1):  # Lua 数组 1-based
         if col.data_type == "INT":
             lines.append(
-                f"        {col.protocol_name} = (fields[{idx}] ~= nil and fields[{idx}] ~= \"\") "
-                f"and math.floor(tonumber(fields[{idx}])) or M.DEFAULTS.{col.protocol_name},"
+                f'        {col.protocol_name} = _to_int(fields[{idx}], M.DEFAULTS.{col.protocol_name}, "{col.protocol_name}"),'
             )
         elif col.data_type == "FLOAT":
             lines.append(
-                f"        {col.protocol_name} = (fields[{idx}] ~= nil and fields[{idx}] ~= \"\") "
-                f"and tonumber(fields[{idx}]) or M.DEFAULTS.{col.protocol_name},"
+                f'        {col.protocol_name} = _to_float(fields[{idx}], M.DEFAULTS.{col.protocol_name}, "{col.protocol_name}"),'
             )
         else:
             lines.append(
@@ -347,7 +405,7 @@ def render_javascript(sheet: SheetData) -> str:
     ]
     for col in sheet.columns:
         js_type = "number" if col.data_type in ("INT", "FLOAT") else "string"
-        cmt = _sanitize_comment(col.comment)
+        cmt = _escape_jsdoc_comment(col.comment)
         suffix = f" - {cmt}" if cmt else ""
         lines.append(f" * @property {{{js_type}}} {col.protocol_name}{suffix}")
     lines.append(" */")
@@ -360,7 +418,7 @@ def render_javascript(sheet: SheetData) -> str:
     for col in sheet.columns:
         cmt = _sanitize_comment(col.comment)
         if cmt:
-            lines.append(f"    /** {cmt} */")
+            lines.append(f"    // {cmt}")
         if col.data_type == "INT":
             lines.append(f"    this.{col.protocol_name} = {_default_int(col)};")
         elif col.data_type == "FLOAT":

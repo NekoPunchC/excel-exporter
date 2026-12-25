@@ -9,16 +9,21 @@ export PYTHONUTF8=1
 PY_CMD=""
 if [ -x "$SCRIPT_DIR/.venv/bin/python" ]; then
     PY_CMD="$SCRIPT_DIR/.venv/bin/python"
-elif command -v python3 >/dev/null 2>&1; then
-    PY_CMD="$(command -v python3)"
-elif command -v python >/dev/null 2>&1; then
-    PY_CMD="$(command -v python)"
+else
+    for candidate in "$(command -v python3 2>/dev/null || true)" "$(command -v python 2>/dev/null || true)"; do
+        if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+            if "$candidate" -c "import sys; assert sys.version_info >= (3, 9)" >/dev/null 2>&1; then
+                PY_CMD="$candidate"
+                break
+            fi
+        fi
+    done
 fi
 
 if [ -z "$PY_CMD" ]; then
     echo ""
     echo "===================================================================="
-    echo "[错误] 未在本机检测到 Python 3 运行环境！"
+    echo "[错误] 未在本机检测到可用的 Python 3.9+ 运行环境！"
     echo "请参考以下文件完成安装："
     echo "  1. env_setup/Python官方下载跳转.html"
     echo "  2. env_setup/安装依赖（Linux）.sh"

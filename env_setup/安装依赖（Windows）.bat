@@ -22,7 +22,7 @@ if !errorlevel! equ 0 (
 
 if not defined SYS_PY (
     for /f "delims=" %%I in ('where python 2^>nul') do (
-        echo %%I | findstr /i "WindowsApps" >nul
+        echo "%%I" | findstr /i "WindowsApps" >nul
         if !errorlevel! neq 0 (
             "%%I" -c "import sys; assert sys.version_info >= (3, 9)" >nul 2>&1
             if !errorlevel! equ 0 (
@@ -62,8 +62,11 @@ if not exist "%ROOT_DIR%\.venv\Scripts\python.exe" (
 )
 
 echo [3/3] 正在安装 requirements.txt 依赖包 ...
-"%ROOT_DIR%\.venv\Scripts\python.exe" -m pip install --upgrade pip -q
-"%ROOT_DIR%\.venv\Scripts\python.exe" -m pip install -r "%ROOT_DIR%\requirements.txt"
+"%ROOT_DIR%\.venv\Scripts\python.exe" -m pip install --upgrade pip -q --timeout 15
+if !errorlevel! neq 0 (
+    "%ROOT_DIR%\.venv\Scripts\python.exe" -m pip install --upgrade pip -q --timeout 15 -i https://pypi.tuna.tsinghua.edu.cn/simple >nul 2>&1
+)
+"%ROOT_DIR%\.venv\Scripts\python.exe" -m pip install --timeout 20 -r "%ROOT_DIR%\requirements.txt"
 if !errorlevel! neq 0 (
     echo.
     echo [提示] 官方源下载超时或失败，正在尝试使用清华大学开源镜像源重试 ...

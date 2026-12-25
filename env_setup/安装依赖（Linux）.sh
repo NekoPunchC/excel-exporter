@@ -39,8 +39,10 @@ else
 fi
 
 echo "[3/3] 正在安装 requirements.txt 依赖包 ..."
-"$ROOT_DIR/.venv/bin/python" -m pip install --upgrade pip -q
-if ! "$ROOT_DIR/.venv/bin/python" -m pip install -r "$ROOT_DIR/requirements.txt"; then
+if ! "$ROOT_DIR/.venv/bin/python" -m pip install --upgrade pip -q --timeout 15; then
+    "$ROOT_DIR/.venv/bin/python" -m pip install --upgrade pip -q --timeout 15 -i https://pypi.tuna.tsinghua.edu.cn/simple || true
+fi
+if ! "$ROOT_DIR/.venv/bin/python" -m pip install --timeout 20 -r "$ROOT_DIR/requirements.txt"; then
     echo "[提示] 官方源失败，尝试切换清华大学开源镜像源重试 ..."
     "$ROOT_DIR/.venv/bin/python" -m pip install -r "$ROOT_DIR/requirements.txt" -i https://pypi.tuna.tsinghua.edu.cn/simple
 fi

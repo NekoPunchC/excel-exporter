@@ -4,8 +4,11 @@
 // ==========================================================================
 #pragma once
 
+#include <climits>
 #include <cstddef>
 #include <cstdint>
+#include <locale>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -38,14 +41,40 @@ struct HeroConfigRow {
             throw std::runtime_error("HeroConfigRow: expected at least 7 CSV columns");
         }
         HeroConfigRow row;
-        if (!fields[0].empty()) { row.iId = static_cast<int32_t>(std::stoi(fields[0])); }
+        if (!fields[0].empty()) { row.iId = ParseInt32(fields[0], "iId"); }
         row.sName = fields[1];
-        if (!fields[2].empty()) { row.iAge = static_cast<int32_t>(std::stoi(fields[2])); }
-        if (!fields[3].empty()) { row.fHeight = std::stod(fields[3]); }
-        if (!fields[4].empty()) { row.iMinAttack = static_cast<int32_t>(std::stoi(fields[4])); }
-        if (!fields[5].empty()) { row.iMaxAttack = static_cast<int32_t>(std::stoi(fields[5])); }
+        if (!fields[2].empty()) { row.iAge = ParseInt32(fields[2], "iAge"); }
+        if (!fields[3].empty()) { row.fHeight = ParseDoubleInvariant(fields[3], "fHeight"); }
+        if (!fields[4].empty()) { row.iMinAttack = ParseInt32(fields[4], "iMinAttack"); }
+        if (!fields[5].empty()) { row.iMaxAttack = ParseInt32(fields[5], "iMaxAttack"); }
         row.sBio = fields[6];
         return row;
+    }
+
+private:
+    static int32_t ParseInt32(const std::string& text, const char* fieldName) {
+        std::size_t pos = 0;
+        long long val = 0;
+        try {
+            val = std::stoll(text, &pos, 10);
+        } catch (const std::exception&) {
+            throw std::runtime_error(std::string("HeroConfigRow: invalid INT for ") + fieldName + ": " + text);
+        }
+        if (pos != text.size() || val < INT32_MIN || val > INT32_MAX) {
+            throw std::runtime_error(std::string("HeroConfigRow: INT out of range for ") + fieldName + ": " + text);
+        }
+        return static_cast<int32_t>(val);
+    }
+
+    static double ParseDoubleInvariant(const std::string& text, const char* fieldName) {
+        std::istringstream iss(text);
+        iss.imbue(std::locale::classic());
+        double val = 0.0;
+        char extra = '\0';
+        if (!(iss >> val) || (iss >> extra)) {
+            throw std::runtime_error(std::string("HeroConfigRow: invalid FLOAT for ") + fieldName + ": " + text);
+        }
+        return val;
     }
 };
 

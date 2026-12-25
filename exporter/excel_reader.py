@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 import zipfile
 import xml.etree.ElementTree as ET
@@ -50,41 +51,58 @@ def _parse_numeric_text(raw: str) -> int | float | str:
         return raw
 
 
+def _extract_rich_text(container: ET.Element) -> str:
+    """提取 OOXML <si> 或 <is> 节点的真实显示文本，严格跳过 <rPh> 拼音/注音假名节点。"""
+    parts: List[str] = []
+    for child in container:
+        cname = _local_name(child.tag)
+        if cname == "t":
+            if child.text:
+                parts.append(child.text)
+        elif cname == "r":
+            for sub in child:
+                if _local_name(sub.tag) == "t" and sub.text:
+                    parts.append(sub.text)
+    return "".join(parts)
+
+
 def _read_shared_strings(zf: zipfile.ZipFile) -> List[str]:
     if "xl/sharedStrings.xml" not in zf.namelist():
         return []
     strings: List[str] = []
     with zf.open("xl/sharedStrings.xml") as fp:
         # 使用 iterparse 降低大配表内存占用
-        for event, elem in ET.iterparse(fp, events=("end",)):
+        for _event, elem in ET.iterparse(fp, events=("end",)):
             if _local_name(elem.tag) == "si":
-                parts: List[str] = []
-                for sub in elem.iter():
-                    if _local_name(sub.tag) == "t" and sub.text:
-                        parts.append(sub.text)
-                strings.append("".join(parts))
+                strings.append(_extract_rich_text(elem))
                 elem.clear()
     return strings
 
 
 def _resolve_sheet_targets(zf: zipfile.ZipFile) -> Dict[str, str]:
-    """解析 workbook.xml 与 workbook.xml.rels，返回 {工作表名: zip 内路径}。"""
-    if "xl/workbook.xml" not in zf.namelist():
+    """解析 workbook.xml 与 workbook.xml.rels，返回 {工作表名: zip 内规范路径}。"""
+    zf_names = set(zf.namelist())
+    if "xl/workbook.xml" not in zf_names:
         raise ExcelReadError("无效的 Excel 文件：缺少 xl/workbook.xml")
 
     rels_map: Dict[str, str] = {}
     rels_path = "xl/_rels/workbook.xml.rels"
-    if rels_path in zf.namelist():
+    if rels_path in zf_names:
         rels_root = ET.fromstring(zf.read(rels_path))
         for rel in rels_root:
             if _local_name(rel.tag) == "Relationship":
                 rid = rel.attrib.get("Id")
-                target = rel.attrib.get("Target", "")
+                target = rel.attrib.get("Target", "").replace("\\", "/")
                 if rid and target:
-                    target = target.lstrip("/")
-                    if not target.startswith("xl/"):
-                        target = f"xl/{target}"
-                    rels_map[rid] = target
+                    if target.startswith("/"):
+                        norm_target = posixpath.normpath(target.lstrip("/"))
+                    else:
+                        norm_target = posixpath.normpath(posixpath.join("xl", target))
+                        if norm_target not in zf_names:
+                            alt_target = posixpath.normpath(target)
+                            if alt_target in zf_names:
+                                norm_target = alt_target
+                    rels_map[rid] = norm_target
 
     wb_root = ET.fromstring(zf.read("xl/workbook.xml"))
     sheet_targets: Dict[str, str] = {}
@@ -135,6 +153,7 @@ def _read_sheet_ooxml(
             max_row = 0
             max_col = 0
             current_row_num = 0
+            current_col_num = 0
 
             with zf.open(target) as fp:
                 for event, elem in ET.iterparse(fp, events=("start", "end")):
@@ -142,15 +161,18 @@ def _read_sheet_ooxml(
                     if event == "start" and lname == "row":
                         r_attr = elem.attrib.get("r")
                         current_row_num = int(r_attr) if r_attr else current_row_num + 1
+                        current_col_num = 0
                     elif event == "end" and lname == "c":
                         ref = elem.attrib.get("r", "")
                         match = _CELL_REF_RE.match(ref)
                         if match:
                             col_idx = col_letter_to_index(match.group(1))
                             row_idx = int(match.group(2))
+                            current_col_num = col_idx
                         else:
                             row_idx = current_row_num
-                            col_idx = 0
+                            current_col_num += 1
+                            col_idx = current_col_num
 
                         if row_idx <= 0 or col_idx <= 0:
                             elem.clear()
@@ -173,11 +195,7 @@ def _read_sheet_ooxml(
                             elif cname == "v":
                                 raw_v = child.text
                             elif cname == "is":
-                                parts: List[str] = []
-                                for sub in child.iter():
-                                    if _local_name(sub.tag) == "t" and sub.text:
-                                        parts.append(sub.text)
-                                inline_text = "".join(parts)
+                                inline_text = _extract_rich_text(child)
 
                         value: object = None
                         is_error = False
@@ -255,8 +273,8 @@ def _read_sheet_openpyxl(
             max_row = 0
             max_col = 0
 
-            val_rows = list(ws_val.iter_rows(values_only=True))
-            frm_rows = list(ws_frm.iter_rows(values_only=True))
+            val_rows = list(ws_val.iter_rows(values_only=False))
+            frm_rows = list(ws_frm.iter_rows(values_only=False))
             row_count = max(len(val_rows), len(frm_rows))
 
             for r_idx in range(1, row_count + 1):
@@ -264,12 +282,31 @@ def _read_sheet_openpyxl(
                 f_row = frm_rows[r_idx - 1] if r_idx <= len(frm_rows) else ()
                 col_count = max(len(v_row), len(f_row))
                 for c_idx in range(1, col_count + 1):
-                    val = v_row[c_idx - 1] if c_idx <= len(v_row) else None
-                    fval = f_row[c_idx - 1] if c_idx <= len(f_row) else None
+                    v_cell = v_row[c_idx - 1] if c_idx <= len(v_row) else None
+                    f_cell = f_row[c_idx - 1] if c_idx <= len(f_row) else None
 
-                    has_formula = isinstance(fval, str) and fval.startswith("=")
-                    formula_text = fval[1:] if has_formula else None
-                    is_error = isinstance(val, str) and val.startswith("#") and val.endswith(("!", "?", "N/A"))
+                    val = getattr(v_cell, "value", None) if v_cell is not None else None
+                    fval = getattr(f_cell, "value", None) if f_cell is not None else None
+                    v_dtype = getattr(v_cell, "data_type", None) if v_cell is not None else None
+                    f_dtype = getattr(f_cell, "data_type", None) if f_cell is not None else None
+
+                    formula_text: Optional[str] = None
+                    has_formula = False
+                    if f_dtype == "f" or (isinstance(fval, str) and fval.startswith("=")):
+                        has_formula = True
+                        if isinstance(fval, str):
+                            formula_text = fval[1:] if fval.startswith("=") else fval
+                        elif hasattr(fval, "text"):
+                            raw_ft = str(getattr(fval, "text") or "")
+                            formula_text = raw_ft[1:] if raw_ft.startswith("=") else raw_ft
+                        else:
+                            formula_text = ""
+                    elif hasattr(fval, "text"):
+                        has_formula = True
+                        raw_ft = str(getattr(fval, "text") or "")
+                        formula_text = raw_ft[1:] if raw_ft.startswith("=") else raw_ft
+
+                    is_error = v_dtype == "e"
 
                     if val is not None or has_formula or is_error:
                         cells[(r_idx, c_idx)] = CellData(

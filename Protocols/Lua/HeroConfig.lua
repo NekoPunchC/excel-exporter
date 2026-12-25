@@ -25,17 +25,31 @@ M.DEFAULTS = {
     sBio = "暂无简介",
 }
 
+local function _to_int(val, default_val, field_name)
+    if val == nil or val == "" then return default_val end
+    local n = tonumber(val)
+    assert(n ~= nil, "HeroConfigRow: invalid INT for " .. field_name .. ": " .. tostring(val))
+    return math.floor(n)
+end
+
+local function _to_float(val, default_val, field_name)
+    if val == nil or val == "" then return default_val end
+    local n = tonumber(val)
+    assert(n ~= nil, "HeroConfigRow: invalid FLOAT for " .. field_name .. ": " .. tostring(val))
+    return n
+end
+
 ---@param fields string[]
 ---@return HeroConfigRow
 function M.from_csv_fields(fields)
     assert(type(fields) == "table" and #fields >= 7, "HeroConfigRow: CSV column count mismatch")
     return {
-        iId = (fields[1] ~= nil and fields[1] ~= "") and math.floor(tonumber(fields[1])) or M.DEFAULTS.iId,
+        iId = _to_int(fields[1], M.DEFAULTS.iId, "iId"),
         sName = fields[2] ~= nil and tostring(fields[2]) or M.DEFAULTS.sName,
-        iAge = (fields[3] ~= nil and fields[3] ~= "") and math.floor(tonumber(fields[3])) or M.DEFAULTS.iAge,
-        fHeight = (fields[4] ~= nil and fields[4] ~= "") and tonumber(fields[4]) or M.DEFAULTS.fHeight,
-        iMinAttack = (fields[5] ~= nil and fields[5] ~= "") and math.floor(tonumber(fields[5])) or M.DEFAULTS.iMinAttack,
-        iMaxAttack = (fields[6] ~= nil and fields[6] ~= "") and math.floor(tonumber(fields[6])) or M.DEFAULTS.iMaxAttack,
+        iAge = _to_int(fields[3], M.DEFAULTS.iAge, "iAge"),
+        fHeight = _to_float(fields[4], M.DEFAULTS.fHeight, "fHeight"),
+        iMinAttack = _to_int(fields[5], M.DEFAULTS.iMinAttack, "iMinAttack"),
+        iMaxAttack = _to_int(fields[6], M.DEFAULTS.iMaxAttack, "iMaxAttack"),
         sBio = fields[7] ~= nil and tostring(fields[7]) or M.DEFAULTS.sBio,
     }
 end

@@ -205,13 +205,16 @@ def _print_error_box(
     print("")
 
 
-def _detect_duplicate_sheet_names(tables: Dict[str, List[str]]) -> Dict[str, List[str]]:
-    """检查是否存在跨不同工作簿的同名导出工作表（会冲突覆盖同一个 Data/<Sheet>.csv）。"""
-    sheet_owners: Dict[str, List[str]] = {}
+def _detect_duplicate_sheet_names(tables: Dict[str, List[str]]) -> Dict[str, List[Tuple[str, str]]]:
+    """检查是否存在重名或仅大小写不同的导出工作表（Windows/macOS 下会互相覆盖 Data/<Sheet>.csv）。
+
+    返回: {小写工作表名: [(工作簿名, 原始工作表名), ...]}
+    """
+    sheet_owners: Dict[str, List[Tuple[str, str]]] = {}
     for wb_name, sheet_names in tables.items():
         for sheet_name in sheet_names:
-            sheet_owners.setdefault(sheet_name, []).append(wb_name)
-    return {s: owners for s, owners in sheet_owners.items() if len(owners) > 1}
+            sheet_owners.setdefault(sheet_name.lower(), []).append((wb_name, sheet_name))
+    return {k: owners for k, owners in sheet_owners.items() if len(owners) > 1}
 
 
 def run_export(
@@ -253,8 +256,9 @@ def run_export(
             print(style.yellow_bold("模式: 强制全量导出 (--force)"))
         print("")
 
-    # 全局检测跨工作簿同名工作表冲突（冲突的工作表标为失败，但不阻断其他无冲突表）
+    # 全局检测跨工作簿（或同工作簿内）重名及大小写冲突工作表，且同一次导出内缓存已加载的校验模块
     dup_sheets = _detect_duplicate_sheet_names(config.tables)
+    validator_module_cache: Dict[str, Any] = {}
 
     for wb_name, sheet_names in config.tables.items():
         if not sheet_names:
@@ -287,12 +291,15 @@ def run_export(
         for sheet_name in sheet_names:
             st_start = time.perf_counter()
 
-            # 跨工作簿同名工作表冲突检查
-            if sheet_name in dup_sheets:
-                owners = ", ".join(f"{o}.xlsm" for o in dup_sheets[sheet_name])
+            # 跨工作簿同名（含仅大小写不同）工作表冲突检查
+            if sheet_name.lower() in dup_sheets:
+                owners = ", ".join(f"{wb}.xlsm[{sn}]" for wb, sn in dup_sheets[sheet_name.lower()])
                 issue = ValidationIssue(
-                    message=f"工作表名 {sheet_name!r} 在多个工作簿中重复配置（{owners}），导出到 Data/{sheet_name}.csv 会互相覆盖",
-                    hint="请确保所有需要导出的工作表在全局范围内名称唯一。",
+                    message=(
+                        f"工作表名 {sheet_name!r} 存在重复配置或大小写冲突（{owners}），"
+                        f"在跨平台文件系统中导出到 Data/{sheet_name}.csv 会互相覆盖"
+                    ),
+                    hint="请确保所有需要导出的工作表在全局范围内名称唯一（不区分大小写）。",
                 )
                 cache.invalidate_sheet(wb_name, sheet_name)
                 summary.results.append(
@@ -316,6 +323,7 @@ def run_export(
                 sheet_validators_config=config.sheet_validators,
                 global_validators_config=config.global_validators,
                 base_dir=config.base_dir,
+                module_cache=validator_module_cache,
             )
             if load_issues:
                 cache.invalidate_sheet(wb_name, sheet_name)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+import struct
 from typing import Any, Dict, List, Optional, Tuple
 
 from .models import (
@@ -29,7 +30,13 @@ _RESERVED_WORDS = {
     "local", "end", "then", "nil", "and", "or", "not", "var", "const", "let",
     "export", "import", "namespace", "public", "private", "protected", "static",
     "extends", "func", "pass", "self", "this", "super", "typeof", "in", "of",
+    "is", "interface", "internal", "inline", "implements", "instanceof", "final",
+    "finally", "fixed", "foreach", "friend", "from", "short", "signed", "sizeof",
+    "signal", "static_cast", "synchronized", "set", "sealed", "stackalloc",
 }
+
+_INT32_MIN = -2_147_483_648
+_INT32_MAX = 2_147_483_647
 
 # 常见 Excel 错误值字面量
 _EXCEL_ERROR_LITERALS = {
@@ -97,36 +104,49 @@ def _coerce_value(
                 message=f"{context_label}期望 INT 整数，但读取到布尔值 {raw_value!r}",
                 hint="请填入纯整数（如 0、100、-5），不要填 TRUE/FALSE。",
             )
+        ival: Optional[int] = None
         if isinstance(raw_value, int):
-            return raw_value, None
-        if isinstance(raw_value, float):
+            ival = raw_value
+        elif isinstance(raw_value, float):
             if math.isnan(raw_value) or math.isinf(raw_value):
                 return None, ValidationIssue(
                     cell=cell_ref,
                     message=f"{context_label}包含非法数值 {raw_value!r}",
                 )
             if raw_value.is_integer():
-                return int(raw_value), None
+                ival = int(raw_value)
+            else:
+                return None, ValidationIssue(
+                    cell=cell_ref,
+                    message=f"{context_label}期望 INT 整数，但读取到小数 {raw_value}",
+                    hint="请改为整数，或将该列类型改为 FLOAT。",
+                )
+        else:
+            text = str(raw_value).strip()
+            if re.fullmatch(r"[+-]?\d+", text):
+                ival = int(text)
+            else:
+                # 允许如 "10.0" 形式的纯整值字符串
+                try:
+                    fval = float(text)
+                    if not math.isnan(fval) and not math.isinf(fval) and fval.is_integer():
+                        ival = int(fval)
+                except ValueError:
+                    pass
+
+        if ival is None:
             return None, ValidationIssue(
                 cell=cell_ref,
-                message=f"{context_label}期望 INT 整数，但读取到小数 {raw_value}",
-                hint="请改为整数，或将该列类型改为 FLOAT。",
+                message=f"{context_label}期望 INT 整数，但读取到无法解析的值 {raw_value!r}",
+                hint="请检查是否误输入了空格、单位或非数字字符。",
             )
-        text = str(raw_value).strip()
-        if re.fullmatch(r"[+-]?\d+", text):
-            return int(text), None
-        # 允许如 "10.0" 形式的纯整值字符串
-        try:
-            fval = float(text)
-            if not math.isnan(fval) and not math.isinf(fval) and fval.is_integer():
-                return int(fval), None
-        except ValueError:
-            pass
-        return None, ValidationIssue(
-            cell=cell_ref,
-            message=f"{context_label}期望 INT 整数，但读取到无法解析的值 {raw_value!r}",
-            hint="请检查是否误输入了空格、单位或非数字字符。",
-        )
+        if not (_INT32_MIN <= ival <= _INT32_MAX):
+            return None, ValidationIssue(
+                cell=cell_ref,
+                message=f"{context_label} 整数值 {ival} 超出 32 位有符号整数范围 [{_INT32_MIN}, {_INT32_MAX}]",
+                hint="C++(int32_t) 与 C#(int) 协议使用 32 位整数，请缩小数值或改用 STRING 存储超长编号。",
+            )
+        return ival, None
 
     if data_type == "FLOAT":
         if isinstance(raw_value, bool):
@@ -134,26 +154,38 @@ def _coerce_value(
                 cell=cell_ref,
                 message=f"{context_label}期望 FLOAT 浮点数，但读取到布尔值 {raw_value!r}",
             )
+        fval_parsed: Optional[float] = None
         if isinstance(raw_value, (int, float)):
-            fval = float(raw_value)
-            if math.isnan(fval) or math.isinf(fval):
-                return None, ValidationIssue(
-                    cell=cell_ref,
-                    message=f"{context_label}包含非法浮点数 {raw_value!r}",
-                )
-            return fval, None
-        text = str(raw_value).strip()
-        try:
-            fval = float(text)
-            if math.isnan(fval) or math.isinf(fval):
-                raise ValueError("NaN/Inf")
-            return fval, None
-        except ValueError:
+            fval_parsed = float(raw_value)
+        else:
+            text = str(raw_value).strip()
+            try:
+                fval_parsed = float(text)
+            except ValueError:
+                fval_parsed = None
+
+        if fval_parsed is None:
             return None, ValidationIssue(
                 cell=cell_ref,
                 message=f"{context_label}期望 FLOAT 浮点数，但读取到无法解析的值 {raw_value!r}",
                 hint="请填入合法数字（如 1.5、0、-3.14）。",
             )
+        if math.isnan(fval_parsed) or math.isinf(fval_parsed):
+            return None, ValidationIssue(
+                cell=cell_ref,
+                message=f"{context_label}包含非法浮点数 {raw_value!r}",
+            )
+        try:
+            f32 = struct.unpack("<f", struct.pack("<f", fval_parsed))[0]
+            if math.isinf(f32):
+                raise OverflowError("float32 overflow")
+        except OverflowError:
+            return None, ValidationIssue(
+                cell=cell_ref,
+                message=f"{context_label} 浮点数值 {raw_value!r} 超出 32 位单精度浮点数范围（约 ±3.4e38）",
+                hint="C# 协议使用 float (Single)，请将数值控制在单精度浮点范围内。",
+            )
+        return fval_parsed, None
 
     return None, ValidationIssue(
         cell=cell_ref,
@@ -373,11 +405,13 @@ def parse_and_validate_sheet(
             col_valid = False
 
         proto_value = _as_trimmed_str(proto_cell.value)
-        # 兼容极少数外部工具生成 .xlsm 时未写入公式缓存值 <v> 的情况
+        # 兼容外部工具生成 .xlsm 时未写入公式缓存值 <v> 的情况（支持 $ 绝对引用与共享公式从属格）
         if proto_value == "" and proto_cell.has_formula and col_valid:
-            # 校验公式文本确实引用了本列的第 2 行与第 3 行
             formula_upper = (proto_cell.formula or "").upper()
-            if f"{col_letter}2" in formula_upper and f"{col_letter}3" in formula_upper:
+            ref_r2 = re.search(rf"(?<![A-Z0-9_])\$?{re.escape(col_letter)}\$?2(?!\d)", formula_upper)
+            ref_r3 = re.search(rf"(?<![A-Z0-9_])\$?{re.escape(col_letter)}\$?3(?!\d)", formula_upper)
+            is_shared_slave = formula_upper.startswith("<SHARED:")
+            if (ref_r2 and ref_r3) or is_shared_slave:
                 proto_value = expected_protocol
             else:
                 issues.append(

@@ -18,19 +18,19 @@ export class HeroConfigRow {
   static COLUMN_NAMES = Object.freeze(["iId", "sName", "iAge", "fHeight", "iMinAttack", "iMaxAttack", "sBio"]);
 
   constructor() {
-    /** 角色唯一ID */
+    // 角色唯一ID
     this.iId = 0;
-    /** 角色名称 */
+    // 角色名称
     this.sName = "";
-    /** 年龄（默认18） */
+    // 年龄（默认18）
     this.iAge = 18;
-    /** 身高/米（默认1.75） */
+    // 身高/米（默认1.75）
     this.fHeight = 1.75;
-    /** 最小攻击力 */
+    // 最小攻击力
     this.iMinAttack = 10;
-    /** 最大攻击力 */
+    // 最大攻击力
     this.iMaxAttack = 20;
-    /** 角色简介（含默认值） */
+    // 角色简介（含默认值）
     this.sBio = "暂无简介";
   }
 

@@ -19,8 +19,10 @@ var iMaxStack: int = 99
 var fWeight: float = 0.5
 
 static func from_csv_fields(fields: PackedStringArray) -> ItemConfigRow:
-    assert(fields.size() >= 5, "ItemConfigRow: CSV column count mismatch")
     var row := ItemConfigRow.new()
+    if fields.size() < 5:
+        push_error("ItemConfigRow: expected at least 5 CSV columns")
+        return row
     if not fields[0].is_empty():
         row.iId = fields[0].to_int()
     row.sItemName = fields[1]
@@ -42,7 +44,7 @@ static func load_from_csv(file_path: String) -> Array[ItemConfigRow]:
         file.get_csv_line()  # skip header
     while not file.eof_reached():
         var fields := file.get_csv_line()
-        if fields.size() == 1 and fields[0].is_empty():
+        if fields.size() == 1 and fields[0].is_empty() and (COLUMN_NAMES.size() > 1 or file.eof_reached()):
             continue
         rows.append(from_csv_fields(fields))
     return rows

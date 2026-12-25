@@ -29,9 +29,20 @@ def compute_file_sha256(file_path: str) -> str:
 
 def compute_validators_fingerprint(validators: Iterable[Callable[..., Any]]) -> str:
     h = hashlib.sha256()
+    seen_files: Dict[str, str] = {}
     for fn in validators:
         name = f"{getattr(fn, '__module__', '')}.{getattr(fn, '__qualname__', repr(fn))}"
         h.update(name.encode("utf-8"))
+        # 同时纳入校验函数所在完整源文件的哈希，确保模块级常量或辅助函数改动也能触发缓存失效
+        try:
+            src_file = inspect.getsourcefile(fn)
+        except TypeError:
+            src_file = None
+        if src_file and os.path.isfile(src_file):
+            norm_file = os.path.normcase(os.path.abspath(src_file))
+            if norm_file not in seen_files:
+                seen_files[norm_file] = compute_file_sha256(norm_file)
+            h.update(seen_files[norm_file].encode("utf-8"))
         try:
             src = inspect.getsource(fn)
             h.update(src.encode("utf-8"))
@@ -101,7 +112,7 @@ class ExportCache:
             return self._file_hash_memo[abs_path]
 
         stat = os.stat(abs_path)
-        key = os.path.basename(abs_path)
+        key = os.path.normcase(abs_path)
         cached_wb = self._data["workbooks"].get(key)
         if (
             isinstance(cached_wb, dict)
@@ -143,9 +154,12 @@ class ExportCache:
             or entry.get("validators_fp") != validators_fp
         ):
             return False
-        # 校验所有预期产出文件依然存在且非空
+        # 校验所有预期产出文件依然存在且非空（防止文件被误删或意外截断为 0 字节）
         for path in expected_outputs:
-            if not os.path.isfile(path):
+            try:
+                if not os.path.isfile(path) or os.path.getsize(path) <= 0:
+                    return False
+            except OSError:
                 return False
         return True
 
