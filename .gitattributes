@@ -1,0 +1,21 @@
+# 统一跨平台换行符规范，防止 Shell 脚本在 Windows 检出后变成 CRLF 导致 Linux/macOS 无法运行
+* text=auto eol=lf
+
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.sh text eol=lf
+*.command text eol=lf
+*.py text eol=lf
+*.csv text eol=lf
+*.h text eol=lf
+*.cs text eol=lf
+*.gd text eol=lf
+*.lua text eol=lf
+*.js text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.html text eol=lf
+
+*.xlsm binary
+*.xlsx binary

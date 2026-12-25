@@ -1,0 +1,5 @@
+# Excel 配表导出工具依赖包列表
+# 说明：
+# - 工具默认使用内置标准库 OOXML 引擎，零外部依赖也可直接运行；
+# - 安装 openpyxl 后可在 configs.py 中启用 EXCEL_ENGINE = "openpyxl"，并支持更多扩展脚手架工具。
+openpyxl>=3.1.2,<4.0.0

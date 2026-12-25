@@ -1,12 +1,26 @@
-# Windows system files
-Thumbs.db
-desktop.ini
+# Python 运行与虚拟环境
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
 
-# Excel temporary lock files
+# 导表增量缓存（仅本地有效，不提交仓库）
+.export_cache.json
+
+# Excel 打开时生成的临时锁文件
 ~$*.xls*
+*.tmp.*
 
-# Secrets (prevent accidental upload)
+# 敏感信息（防误提交）
 .env
 .env.local
 *.key
 *.pem
+
+# 系统与编辑器杂项
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
