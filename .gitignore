@@ -1,0 +1,12 @@
+# Windows system files
+Thumbs.db
+desktop.ini
+
+# Excel temporary lock files
+~$*.xls*
+
+# Secrets (prevent accidental upload)
+.env
+.env.local
+*.key
+*.pem
